@@ -1,0 +1,104 @@
+{
+  "name": "topdf",
+  "displayName": "Markdown to PDF",
+  "description": "Export Markdown from the editor with images and tables kept whole on the page.",
+  "version": "0.1.1",
+  "publisher": "topdf",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "topdf.export",
+        "title": "Export to PDF",
+        "category": "Markdown",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "topdf.installBrowser",
+        "title": "Set Up PDF Browser",
+        "category": "Markdown"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "topdf.export",
+          "when": "resourceLangId == markdown",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "topdf.export",
+          "when": "editorLangId == markdown"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Markdown to PDF",
+      "properties": {
+        "topdf.paperSize": {
+          "type": "string",
+          "enum": [
+            "A4",
+            "Letter"
+          ],
+          "default": "A4",
+          "description": "Paper size for the exported PDF."
+        },
+        "topdf.loadRemoteImages": {
+          "type": "boolean",
+          "default": true,
+          "description": "Load HTTP and HTTPS images during export."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc && node scripts/copy-assets.cjs",
+    "test": "npm run build && node --test test/*.test.cjs",
+    "browser:install": "playwright-core install chromium --only-shell",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --allow-missing-repository"
+  },
+  "dependencies": {
+    "katex": "^0.16.0",
+    "markdown-it": "^14.1.0",
+    "markdown-it-footnote": "^4.0.0",
+    "playwright-core": "1.61.1",
+    "sanitize-html": "^2.17.0"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.0",
+    "@types/markdown-it": "^14.1.0",
+    "@types/node": "^20.0.0",
+    "@types/sanitize-html": "^2.16.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "2.32.0",
+    "mermaid": "^11.0.0",
+    "typescript": "^5.8.0"
+  },
+  "overrides": {
+    "cheerio": "1.0.0-rc.12"
+  }
+}
