@@ -5,11 +5,12 @@ export const marginMm = 16;
 export function printStyles(paper: PaperSize): string {
     return `
 @page { size: ${paper} portrait; margin: ${marginMm}mm; }
-@page wide { size: ${paper} landscape; margin: ${marginMm}mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { color: #17212b; font: 11pt/1.45 system-ui, sans-serif; print-color-adjust: exact; }
 main { overflow-wrap: anywhere; }
+.notebook-cell + .notebook-cell { margin-top: 1em; border-top: 1px solid #d5dde5; padding-top: .5em; }
+.notebook-cell pre { orphans: 2; widows: 2; }
 p, ul, ol, blockquote, pre, dl, hr { margin: .55em 0; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.2; margin: .8em 0 .4em; break-after: avoid; }
 h1 { font-size: 1.9em; }
@@ -23,12 +24,11 @@ a { color: #075593; }
 img { vertical-align: middle; object-fit: contain; }
 tr { vertical-align: top; }
 table { border-collapse: collapse; width: 100%; }
-td, th { border: 1px solid #aebac7; padding: .3em .45em; overflow-wrap: anywhere; }
+td, th { border: 1px solid #aebac7; padding: .3em .45em; max-width: 32ch; overflow-wrap: break-word; }
 th { background: #eaf0f6; }
 .figure, .diagram, .table-frame, .math-display { display: block; break-inside: avoid; margin: 6px 0; }
 .figure { line-height: 1; }
 .figure img { display: inline-block; }
-.table-frame.landscape { page: wide; }
 .table-content { display: inline-block; vertical-align: top; }
 .table-frame { line-height: 0; }
 .table-frame table { line-height: 1.45; }
@@ -145,32 +145,14 @@ export function fitPageContent({ portraitWidth, portraitHeight }: PrintableArea)
         content.className = 'table-content';
         content.append(table);
         frame.append(content);
-        const innerWidth = availableWidth(frame);
-        const measure = (width: number, height: number) => {
-            content.style.width = `${Math.max(1, width)}px`;
-            const rect = table.getBoundingClientRect();
-            const actualWidth = Math.max(rect.width, table.scrollWidth);
-            const actualHeight = Math.max(rect.height, table.scrollHeight);
-            return {
-                width: actualWidth,
-                height: actualHeight,
-                scale: fitRatio(actualWidth, actualHeight, width, height - blockAllowance)
-            };
-        };
-        const portrait = measure(innerWidth, portraitHeight);
-        let fit = portrait;
-        if (frame.parentElement === main) {
-            const landscape = measure(portraitHeight, portraitWidth);
-            if (landscape.scale > portrait.scale + 0.015 ||
-                (landscape.scale === 1 && portrait.scale === 1 && landscape.height < portrait.height * 0.75)) {
-                frame.classList.add('landscape');
-                fit = landscape;
-            }
-        }
-        content.style.width = `${fit.width}px`;
-        const heightLimit = (frame.classList.contains('landscape') ? portraitWidth : portraitHeight) - blockAllowance;
-        const widthLimit = frame.classList.contains('landscape') ? portraitHeight : innerWidth;
-        let scale = fit.scale;
+        const widthLimit = Math.max(1, availableWidth(frame));
+        const heightLimit = portraitHeight - blockAllowance;
+        content.style.width = `${widthLimit}px`;
+        const tableBounds = table.getBoundingClientRect();
+        const tableWidth = Math.max(tableBounds.width, table.scrollWidth);
+        const tableHeight = Math.max(tableBounds.height, table.scrollHeight);
+        content.style.width = `${tableWidth}px`;
+        let scale = fitRatio(tableWidth, tableHeight, widthLimit, heightLimit);
         // Inline blocks are atomic in print. Measure again after zoom because
         // Chromium rounds borders and row heights at the new size.
         for (let attempt = 0; attempt < 12; attempt++) {

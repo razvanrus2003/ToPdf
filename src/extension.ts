@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join, posix } from 'node:path';
 import * as vscode from 'vscode';
 import { imageByteLimit } from './images';
+import { snapshotNotebook, snapshotNotebookFile } from './notebook';
 import { BrowserNotInstalled, exportPdf } from './pdf';
 import type { PaperSize } from './layout';
 
@@ -28,14 +29,37 @@ function resolveImage(reference: string, document: vscode.Uri): vscode.Uri {
     return siblingOf(document, path.replace(/\\/g, '/'));
 }
 
-function imageBase(document: vscode.TextDocument): vscode.Uri | undefined {
-    if (!document.isUntitled) return document.uri;
-    if (document.uri.path.startsWith('/')) {
-        const workspace = vscode.workspace.getWorkspaceFolder(document.uri) ?? vscode.workspace.workspaceFolders?.[0];
-        return workspace ? workspace.uri.with({ path: document.uri.path }) : vscode.Uri.file(document.uri.path);
+function imageBase(uri: vscode.Uri, isUntitled: boolean): vscode.Uri | undefined {
+    if (!isUntitled) return uri;
+    if (uri.path.startsWith('/')) {
+        const workspace = vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0];
+        return workspace ? workspace.uri.with({ path: uri.path }) : vscode.Uri.file(uri.path);
     }
     const root = vscode.workspace.workspaceFolders?.[0]?.uri;
-    return root && vscode.Uri.joinPath(root, 'Untitled.md');
+    return root && vscode.Uri.joinPath(root, posix.basename(uri.path));
+}
+
+function isNotebookFile(uri: vscode.Uri): boolean {
+    return /\.ipynb$/i.test(uri.path);
+}
+
+async function openNotebookSource(uri?: vscode.Uri): Promise<vscode.NotebookDocument | vscode.TextDocument | undefined> {
+    const active = vscode.window.activeNotebookEditor?.notebook;
+    if (!uri && active?.notebookType === 'jupyter-notebook') return active;
+
+    const text = vscode.window.activeTextEditor?.document;
+    if (!uri && text && isNotebookFile(text.uri)) return text;
+
+    uri ??= (await vscode.window.showOpenDialog({
+        title: 'Choose a notebook to export to PDF',
+        filters: { 'Jupyter Notebook': ['ipynb'] }
+    }))?.[0];
+    if (!uri || !isNotebookFile(uri)) return undefined;
+
+    const notebook = vscode.workspace.notebookDocuments.find(document =>
+        document.notebookType === 'jupyter-notebook' && document.uri.toString() === uri.toString()
+    );
+    return notebook ?? vscode.workspace.openTextDocument(uri);
 }
 
 async function destinationExists(uri: vscode.Uri): Promise<boolean> {
@@ -102,25 +126,29 @@ export function activate(context: vscode.ExtensionContext) {
         return installing;
     }
 
-    async function runExport(uri?: vscode.Uri) {
+    async function runExport(documentType: 'Markdown' | 'Notebook', uri?: vscode.Uri) {
         if (exporting) {
             void vscode.window.showInformationMessage('A PDF export is already in progress.');
             return;
         }
         exporting = true;
         try {
-            const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
-            if (!document || document.languageId !== 'markdown') {
+            const notebook = documentType === 'Notebook';
+            const document = notebook ? await openNotebookSource(uri)
+                : uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+            if (!document && notebook) return;
+            if (!document || (!notebook && 'languageId' in document && document.languageId !== 'markdown')) {
                 void vscode.window.showWarningMessage('Open a Markdown document to export it.');
                 return;
             }
 
-            const source = document.getText();
-            const base = imageBase(document);
-            const sourceName = posix.basename(document.uri.path) || 'Untitled.md';
+            const source = 'notebookType' in document ? snapshotNotebook(document)
+                : notebook ? snapshotNotebookFile(document.getText()) : document.getText();
+            const base = imageBase(document.uri, document.isUntitled);
+            const sourceName = posix.basename(document.uri.path) || 'Untitled';
             const title = sourceName.replace(/\.[^.]+$/, '') || sourceName;
             const target = await vscode.window.showSaveDialog({
-                title: 'Export Markdown to PDF',
+                title: `Export ${documentType} to PDF`,
                 defaultUri: base && siblingOf(base, `${title}.pdf`),
                 filters: { PDF: ['pdf'] }
             });
@@ -132,7 +160,7 @@ export function activate(context: vscode.ExtensionContext) {
             }
             const configuration = vscode.workspace.getConfiguration('topdf', document.uri);
             const exportWithProgress = () => vscode.window.withProgress({
-                title: 'Exporting Markdown to PDF',
+                title: `Exporting ${documentType} to PDF`,
                 location: vscode.ProgressLocation.Notification,
                 cancellable: true
             }, async (progress, token) => {
@@ -150,7 +178,7 @@ export function activate(context: vscode.ExtensionContext) {
                             output.appendLine(stage);
                         },
                         async readLocalImage(reference) {
-                            if (!base) throw new Error('Save the Markdown file to resolve local images');
+                            if (!base) throw new Error('Save the source document to resolve local images');
                             const image = resolveImage(reference, base);
                             const stat = await vscode.workspace.fs.stat(image);
                             if (stat.size > imageByteLimit) throw new Error('Image exceeds the 25 MB limit');
@@ -166,6 +194,12 @@ export function activate(context: vscode.ExtensionContext) {
                 result = await exportWithProgress();
             } catch (error) {
                 if (!(error instanceof BrowserNotInstalled)) throw error;
+                if (notebook) {
+                    void vscode.window.showInformationMessage(
+                        'Run ToPdf: Set Up PDF Browser once to download Chromium, then export notebooks offline.'
+                    );
+                    return;
+                }
                 const setup = await vscode.window.showInformationMessage(error.message, { modal: true }, 'Set Up PDF Browser');
                 if (setup !== 'Set Up PDF Browser' || !await installBrowser()) return;
                 result = await exportWithProgress();
@@ -210,7 +244,7 @@ export function activate(context: vscode.ExtensionContext) {
         } catch (error) {
             if (error instanceof DOMException && error.name === 'AbortError') return;
             output.appendLine(error instanceof Error ? error.stack ?? error.message : String(error));
-            void vscode.window.showErrorMessage('Markdown could not be exported to PDF.', 'Show Log').then(answer => {
+            void vscode.window.showErrorMessage('The document could not be exported to PDF.', 'Show Log').then(answer => {
                 if (answer === 'Show Log') output.show(true);
             });
         } finally {
@@ -218,6 +252,10 @@ export function activate(context: vscode.ExtensionContext) {
         }
     }
 
-    context.subscriptions.push(output, vscode.commands.registerCommand('topdf.export', runExport),
+    context.subscriptions.push(output,
+        vscode.commands.registerCommand('topdf.export', (uri?: vscode.Uri) => runExport('Markdown', uri)),
+        vscode.commands.registerCommand('topdf.exportNotebook', (uri?: vscode.Uri) => runExport(
+            'Notebook', uri instanceof vscode.Uri ? uri : undefined
+        )),
         vscode.commands.registerCommand('topdf.installBrowser', installBrowser));
 }

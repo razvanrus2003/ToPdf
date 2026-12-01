@@ -1,9 +1,13 @@
 {
   "name": "topdf",
   "displayName": "Markdown to PDF",
-  "description": "Export Markdown from the editor with images and tables kept whole on the page.",
-  "version": "0.1.1",
+  "description": "Export Markdown and Jupyter notebooks to PDF with images and tables kept whole on the page.",
+  "version": "0.1.6",
   "publisher": "topdf",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/razvanrus2003/ToPdf.git"
+  },
   "engines": {
     "vscode": "^1.101.0"
   },
@@ -15,7 +19,8 @@
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "onLanguage:markdown"
+    "onLanguage:markdown",
+    "onNotebook:jupyter-notebook"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -29,14 +34,20 @@
     "commands": [
       {
         "command": "topdf.export",
-        "title": "Export to PDF",
-        "category": "Markdown",
+        "title": "Export Markdown to PDF",
+        "category": "ToPdf",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "topdf.exportNotebook",
+        "title": "Export Notebook to PDF",
+        "category": "ToPdf",
         "icon": "$(file-pdf)"
       },
       {
         "command": "topdf.installBrowser",
         "title": "Set Up PDF Browser",
-        "category": "Markdown"
+        "category": "ToPdf"
       }
     ],
     "menus": {
@@ -47,7 +58,24 @@
           "group": "navigation"
         }
       ],
+      "notebook/toolbar": [
+        {
+          "command": "topdf.exportNotebook",
+          "when": "notebookType == jupyter-notebook",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "topdf.exportNotebook",
+          "when": "resourceExtname == .ipynb",
+          "group": "navigation"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "topdf.exportNotebook"
+        },
         {
           "command": "topdf.export",
           "when": "editorLangId == markdown"
@@ -69,7 +97,7 @@
         "topdf.loadRemoteImages": {
           "type": "boolean",
           "default": true,
-          "description": "Load HTTP and HTTPS images during export."
+          "description": "Load HTTP and HTTPS images during Markdown export."
         }
       }
     }
@@ -79,7 +107,7 @@
     "test": "npm run build && node --test test/*.test.cjs",
     "browser:install": "playwright-core install chromium --only-shell",
     "vscode:prepublish": "npm run build",
-    "package": "vsce package --allow-missing-repository"
+    "package": "vsce package --githubBranch main"
   },
   "dependencies": {
     "katex": "^0.16.0",

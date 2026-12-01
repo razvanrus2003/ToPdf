@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { chromium } from 'playwright-core';
 import type { Browser } from 'playwright-core';
 import { documentOrigin, renderMarkdown } from './markdown';
+import type { NotebookSnapshot } from './markdown';
 import { loadImage } from './images';
 import type { ReadLocalImage } from './images';
 import { fitPageContent, printArea, printStyles } from './layout';
@@ -12,7 +13,7 @@ import type { PaperSize } from './layout';
 const katexDist = join(dirname(require.resolve('katex/package.json')), 'dist');
 
 interface ExportOptions {
-    source: string;
+    source: string | NotebookSnapshot;
     title: string;
     paper: PaperSize;
     remoteImages: boolean;
@@ -37,7 +38,8 @@ async function openBrowser(): Promise<Browser> {
 export async function exportPdf(options: ExportOptions): Promise<{ pdf: Buffer; warnings: string[] }> {
     const signal = AbortSignal.any([AbortSignal.timeout(60_000), ...(options.signal ? [options.signal] : [])]);
     signal.throwIfAborted();
-    options.report?.('Preparing Markdown');
+    const markdown = typeof options.source === 'string';
+    options.report?.(markdown ? 'Preparing Markdown' : 'Preparing notebook cells');
     const { html, images, diagrams, warnings } = renderMarkdown(options.source);
     const failedRequests = new Set<number>();
     const dimensions = printArea(options.paper);
@@ -84,7 +86,7 @@ export async function exportPdf(options: ExportOptions): Promise<{ pdf: Buffer; 
             const reference = image && images[Number(image[1])];
             if (reference) {
                 try {
-                    const asset = await loadImage(reference, options.remoteImages, options.readLocalImage);
+                    const asset = await loadImage(reference, markdown && options.remoteImages, options.readLocalImage);
                     return route.fulfill({ ...asset, headers: { 'x-content-type-options': 'nosniff' } });
                 } catch (error) {
                     failedRequests.add(Number(image[1]));

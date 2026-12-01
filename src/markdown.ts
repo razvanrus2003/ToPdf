@@ -26,7 +26,7 @@ function findClosing(source: string, marker: string, start: number): number {
 
 const markdown = new MarkdownIt({ html: true, linkify: true }).use(footnotes);
 const validateLink = markdown.validateLink.bind(markdown);
-markdown.validateLink = url => /^(?:file:\/\/|data:image\/)/i.test(url) || validateLink(url);
+markdown.validateLink = url => /^(?:file:\/\/|data:image\/|attachment:)/i.test(url) || validateLink(url);
 
 markdown.inline.ruler.before('escape', 'math_inline', (state, silent) => {
     const start = state.pos;
@@ -132,52 +132,80 @@ export interface RenderedMarkdown {
     warnings: string[];
 }
 
-export function renderMarkdown(source: string): RenderedMarkdown {
-    const context: RenderContext = { blocks: [], warnings: [] };
+export type PrintBlock =
+    | { kind: 'markdown'; source: string; attachments?: ReadonlyMap<string, string> }
+    | { kind: 'html' | 'code' | 'text'; source: string };
+
+export interface NotebookSnapshot {
+    cells: PrintBlock[][];
+    warnings: string[];
+}
+
+export function renderMarkdown(source: string | NotebookSnapshot): RenderedMarkdown {
+    const warnings = typeof source === 'string' ? [] : [...source.warnings];
     const images: string[] = [];
     const diagrams: string[] = [];
     const imageIndices = new Map<string, number>();
-    const cleaned = sanitizeHtml(markdown.render(source, context), {
-        allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'del', 's', 'sup', 'sub', 'details', 'summary', 'mark', 'kbd', 'abbr'],
-        allowedAttributes: {
-            a: ['href', 'id', 'class', 'title'],
-            img: ['src', 'alt', 'title', 'width', 'height'],
-            '*': ['id', 'dir', 'lang'],
-            code: ['class'],
-            div: ['data-topdf-block'],
-            span: ['data-topdf-block'],
-            li: ['class'],
-            ol: ['start', 'class'],
-            section: ['class'],
-            hr: ['class'],
-            td: ['colspan', 'rowspan', 'style'],
-            th: ['colspan', 'rowspan', 'style', 'scope'],
-            details: ['open']
-        },
-        allowedStyles: { '*': { 'text-align': [/^(left|right|center)$/] } },
-        transformTags: {
-            img: (tagName, attributes) => {
-                if (attributes.src) {
-                    const reference = attributes.src;
-                    let index = imageIndices.get(reference);
-                    if (index === undefined) {
-                        index = images.push(reference) - 1;
-                        imageIndices.set(reference, index);
-                    }
-                    attributes.src = `${documentOrigin}/image/${index}`;
-                }
-                return { tagName, attribs: attributes };
+    function renderBlock(block: PrintBlock): string {
+        if (block.kind === 'code' || block.kind === 'text') {
+            const escaped = markdown.utils.escapeHtml(block.source);
+            return block.kind === 'code' ? `<pre><code>${escaped}</code></pre>` : `<pre>${escaped}</pre>`;
+        }
+        const context: RenderContext = { blocks: [], warnings };
+        const input = block.kind === 'markdown' ? markdown.render(block.source, context) : block.source;
+        const cleaned = sanitizeHtml(input, {
+            allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'del', 's', 'sup', 'sub', 'details', 'summary', 'mark', 'kbd', 'abbr'],
+            allowedAttributes: {
+                a: ['href', 'id', 'class', 'title'],
+                img: ['src', 'alt', 'title', 'width', 'height'],
+                '*': ['id', 'dir', 'lang'],
+                code: ['class'],
+                div: ['data-topdf-block'],
+                span: ['data-topdf-block'],
+                li: ['class'],
+                ol: ['start', 'class'],
+                section: ['class'],
+                hr: ['class'],
+                td: ['colspan', 'rowspan', 'style'],
+                th: ['colspan', 'rowspan', 'style', 'scope'],
+                details: ['open']
             },
-            details: (tagName, attributes) => ({ tagName, attribs: { ...attributes, open: '' } })
-        }
-    });
-    const html = cleaned.replace(/<(span|div) data-topdf-block="(\d+)"><\/\1>/g, (original, tag: string, index: string) => {
-        const block = context.blocks[Number(index)];
-        if (!block) return original;
-        if (block.kind === 'mermaid') {
-            return `<div class="diagram" data-diagram="${diagrams.push(block.source) - 1}"></div>`;
-        }
-        return `<${tag} class="math-${tag === 'div' ? 'display' : 'inline'}">${mathHtml(block.source, tag === 'div', context.warnings)}</${tag}>`;
-    });
-    return { html, images, diagrams, warnings: context.warnings };
+            allowedStyles: { '*': { 'text-align': [/^(left|right|center)$/] } },
+            transformTags: {
+                img: (tagName, attributes) => {
+                    if (attributes.src) {
+                        const src = attributes.src;
+                        let reference = src;
+                        if (block.kind === 'markdown' && block.attachments && src.startsWith('attachment:')) {
+                            try {
+                                reference = block.attachments.get(decodeURIComponent(src.slice('attachment:'.length))) ?? src;
+                            } catch {
+                                // Let the image loader report the malformed reference.
+                            }
+                        }
+                        let index = imageIndices.get(reference);
+                        if (index === undefined) {
+                            index = images.push(reference) - 1;
+                            imageIndices.set(reference, index);
+                        }
+                        attributes.src = `${documentOrigin}/image/${index}`;
+                    }
+                    return { tagName, attribs: attributes };
+                },
+                details: (tagName, attributes) => ({ tagName, attribs: { ...attributes, open: '' } })
+            }
+        });
+        return cleaned.replace(/<(span|div) data-topdf-block="(\d+)"><\/\1>/g, (original, tag: string, index: string) => {
+            const block = context.blocks[Number(index)];
+            if (!block) return original;
+            if (block.kind === 'mermaid') {
+                return `<div class="diagram" data-diagram="${diagrams.push(block.source) - 1}"></div>`;
+            }
+            return `<${tag} class="math-${tag === 'div' ? 'display' : 'inline'}">${mathHtml(block.source, tag === 'div', context.warnings)}</${tag}>`;
+        });
+    }
+    const html = typeof source === 'string'
+        ? renderBlock({ kind: 'markdown', source })
+        : source.cells.map(cell => `<section class="notebook-cell">${cell.map(renderBlock).join('')}</section>`).join('\n');
+    return { html, images, diagrams, warnings };
 }

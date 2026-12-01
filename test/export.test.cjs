@@ -106,17 +106,25 @@ test('keeps an oversized image and a tall table whole on separate pages', async 
     assert.ok(warnings.some(warning => warning.startsWith('A table was resized')));
 });
 
-test('uses landscape for a very wide table and keeps every column', async t => {
+test('keeps every column of a wide table on a single portrait page on A4 and Letter', async t => {
     const wide = table(28, 4, (row, column) => 'ABCD'[row] + column.toString(36), column => 'H' + column.toString(36));
-    const { path, pages } = await render(t, ['# Before table', wide, 'After the table.'].join('\n\n'), { paper: 'Letter' });
-    const pageIndex = pages.findIndex(page => page.includes('D0'));
-    assert.ok(pageIndex >= 0);
-    for (let column = 0; column < 28; column++) {
-        assert.match(pages[pageIndex].replace(/\s/g, ''), new RegExp('D' + column.toString(36)));
+    const body = 'Paragraph of ordinary body text. '.repeat(8);
+    const source = ['# Before table', ...Array(16).fill(body), wide, 'After the table.'].join('\n\n');
+    for (const paper of ['A4', 'Letter']) {
+        const { path, pages } = await render(t, source, { paper });
+        assert.ok(pages.length > 1);
+        const tablePage = pages.find(page => page.includes('D0'));
+        assert.ok(tablePage);
+        for (let column = 0; column < 28; column++) {
+            assert.match(tablePage.replace(/\s/g, ''), new RegExp('D' + column.toString(36)));
+        }
+        const details = execFileSync('pdfinfo', ['-f', '1', '-l', String(pages.length), path], { encoding: 'utf8' });
+        const sizes = [...details.matchAll(/^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+) pts/gm)];
+        assert.equal(sizes.length, pages.length);
+        for (const [, width, height] of sizes) {
+            assert.ok(Number(width) < Number(height), `${paper} page has size ${width} × ${height} pt`);
+        }
     }
-    const page = String(pageIndex + 1);
-    const details = execFileSync('pdfinfo', ['-f', page, '-l', page, path], { encoding: 'utf8' });
-    assert.match(details, /792\s+x\s+612 pts/);
 });
 
 test('renders a diagram and reports broken assets while preserving their fallbacks', async t => {

@@ -1,6 +1,6 @@
 # Wide table
 
-With Letter paper selected, the 28-column table should fit on a single landscape page.
+With Letter paper selected, the 28-column table should fit on a single portrait page.
 
 | H0 | H1 | H2 | H3 | H4 | H5 | H6 | H7 | H8 | H9 | Ha | Hb | Hc | Hd | He | Hf | Hg | Hh | Hi | Hj | Hk | Hl | Hm | Hn | Ho | Hp | Hq | Hr |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
